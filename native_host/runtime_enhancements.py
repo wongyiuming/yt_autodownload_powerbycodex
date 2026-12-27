@@ -6,6 +6,8 @@ import time
 import re
 
 import host_legacy
+from access_policy import access_reason
+from bilibili_runtime import configure_lists
 from platform_urls import classify_source
 from youtube_runtime import (NonRetryableYoutubeError, download_with_fallback,
                              runtime_diagnostics, youtube_options)
@@ -86,6 +88,14 @@ def install_runtime_enhancements(queue_manager_cls, cancelled_error_cls) -> None
                     break
                 except Exception as exc:
                     final_error = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", str(exc)).strip()[-500:]
+                    reason = access_reason(exc)
+                    if reason:
+                        if reason == "restricted":
+                            final_error = f"部分内容受限，已停止自动重试。{final_error}"
+                        else:
+                            final_error = (f"平台限制访问（{reason}），已停止自动重试。"
+                                           "请在官网核对访问权限或完成验证，稍后再手动重试。")
+                        break
                     if isinstance(exc, NonRetryableYoutubeError) or attempt >= AUTO_RETRY_COUNT:
                         break
                     delay = AUTO_RETRY_DELAYS[min(attempt, len(AUTO_RETRY_DELAYS) - 1)]
@@ -204,6 +214,7 @@ def install_runtime_enhancements(queue_manager_cls, cancelled_error_cls) -> None
             # Bilibili uses its own yt-dlp extractors and browser credentials;
             # YouTube's EJS/player-client fallback must never be applied here.
             with host_legacy.yt_dlp.YoutubeDL(options) as ydl:
+                configure_lists(ydl)
                 code = ydl.download([task.url])
                 if code:
                     raise RuntimeError(f"bilibili yt-dlp 返回错误码 {code}")
@@ -223,7 +234,7 @@ def install_version_info(queue_manager_cls) -> None:
     def host_info(self):
         info = original(self)
         info.update({
-            "version": "1.3.0",
+            "version": "1.3.1",
             **runtime_diagnostics(self.node_path),
             "album_organization": True,
             "auto_retry_count": AUTO_RETRY_COUNT,

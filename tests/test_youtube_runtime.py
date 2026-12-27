@@ -84,6 +84,26 @@ class RuntimeTests(unittest.TestCase):
             ["web_safari", "web_embedded"],
         )
 
+    def test_platform_denial_wins_over_reload_marker(self):
+        FakeYDL.failures = [(1, "The page needs to be reloaded. HTTP Error 429")]
+        with self.assertRaisesRegex(youtube_runtime.NonRetryableYoutubeError, "http_429"):
+            youtube_runtime.download_with_fallback({"cookiefile": "fixture.txt"}, "url")
+        self.assertEqual(len(FakeYDL.attempts), 1)
+
+    def test_channel_http_denial_is_not_retried(self):
+        import httpx
+        from youtube_album_catalog import _get_channel_page
+        responses = []
+
+        def handler(request):
+            responses.append(request)
+            return httpx.Response(403)
+
+        with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+            with self.assertRaises(httpx.HTTPStatusError):
+                _get_channel_page(client, "https://www.youtube.com/@fixture")
+        self.assertEqual(len(responses), 1)
+
     def test_reload_return_code_uses_recorded_error(self):
         FakeYDL.failures = [
             (1, "ERROR: [youtube] The page needs to be reloaded."),

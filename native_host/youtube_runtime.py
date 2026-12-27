@@ -12,6 +12,8 @@ import yt_dlp
 from httpx import __version__ as HTTPX_VERSION
 from yt_dlp.version import __version__ as YT_DLP_VERSION
 
+from access_policy import access_reason
+
 RELOAD_MARKER = "the page needs to be reloaded"
 ALT_PLAYER_CLIENTS = ("web_safari", "web_embedded")
 
@@ -92,6 +94,11 @@ def _try_without_cookies(operation, options: dict):
                 logger.info("YouTube 备用播放器客户端解析成功。")
             return result
         assert error is not None
+        if access_reason(error):
+            raise error
+        for detail in reversed(recorder.diagnostics):
+            if reason := access_reason(detail):
+                raise NonRetryableYoutubeError(f"YouTube 限制访问（{reason}），已停止重试。") from error
         if not _is_reload_failure(error, recorder):
             raise error
 
@@ -167,7 +174,7 @@ def runtime_diagnostics(node_path: str | None) -> dict:
     except importlib.metadata.PackageNotFoundError:
         ejs_version = ""
     return {
-        "host_version": "1.3.0",
+        "host_version": "1.3.1",
         "httpx_version": HTTPX_VERSION,
         "yt_dlp_version": YT_DLP_VERSION,
         "ejs_available": importlib.util.find_spec("yt_dlp_ejs") is not None,

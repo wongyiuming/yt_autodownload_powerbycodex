@@ -2,6 +2,14 @@
 
 把原来的 Python/yt-dlp 下载脚本改造成 **Chrome 操作入口 + Windows 本机下载组件**。安装完成后，日常不需要再打开 PyCharm、VS Code 或 Codex：只在 Chrome 中打开支持的视频、收藏夹、合集或歌单，然后从扩展加入队列。
 
+## 三平台可用性巡检（源码 Host / 扩展 1.3.1）
+
+源码和对应的 Windows 构建支持 `--check-platforms`。它匿名检查 YouTube 视频、B 站收藏夹 / 合集 / 单视频、酷狗歌单 / 单曲播放信息，只读取元数据。旧版 v0.2.0 安装包不含此命令。使用新版时请同时更新 Host 和扩展，浏览器权限不变。
+
+- B 站合集和系列保留标题与 UP 主 ID，省去可选的个人主页昵称请求，避免主页不可用导致整个列表解析失败。
+- 队列识别 HTTP 401、403、412、429 和明确的登录或验证提示，停止当前任务的自动重试。确认官网可正常访问后可手动重试。酷狗遇到整站限流时停止当前歌单，单首付费或试听仍按曲目处理。
+- [巡检说明](docs/platform-health.md)包含定时运行、结果判断与更新流程。Windows 打包独立于公网样本的可用性。
+
 ## v0.2.0：bilibili 与酷狗音乐（Host / 扩展 1.3.0）
 
 | 平台 | 支持的来源 | 下载后端 | 输出 |
@@ -188,7 +196,7 @@ UI 全部在 Chrome；下载、合并和文件整理由本机组件完成。
 4. Chrome 打开 `chrome://extensions`。
 5. 开启右上角 **开发者模式**。
 6. 第一次安装：点击 **加载已解压的扩展程序**，选择安装后的 `%LOCALAPPDATA%\YTAutodownload\extension` 目录，可将此路径粘贴到文件夹选择器地址栏。
-7. 升级时：在扩展卡片点击重新加载；如果仍使用旧 ZIP 的解压目录，请改为上面的固定目录。打开扩展，点击「重新连接 Host」，确认扩展和已连接 Host 都显示 **1.3.0**。
+7. 升级时，在扩展卡片点击重新加载。如果仍使用旧 ZIP 的解压目录，请改为上面的固定目录。打开扩展，点击「重新连接 Host」，确认扩展和已连接 Host 的版本一致。
 
 扩展 ID 固定为：
 
@@ -206,7 +214,7 @@ kcmjdacpahcjfomfmecnamfbialfnink
 Install-Windows.bat
 ```
 
-如果目录中没有预构建的 `yt_autodownload_host.exe`，安装脚本会使用本机 Python 临时构建一个单文件 host。
+如果目录中没有预构建的 `yt_autodownload_host.exe`，安装脚本会使用本机 Python 临时构建一个单文件 host。源码构建需要 Python 3.11 或更高版本和 Node.js 22 或更高版本。
 
 ## 下载目录
 
@@ -227,7 +235,7 @@ Install-Windows.bat
 
 源码依赖见 `native_host/requirements.txt`：
 
-- `yt-dlp[default]==2026.10.10.233141.dev0`：固定包含 2026-10-10 上游 YouTube reload 修复的 nightly；`default` 自动安装匹配的 `yt-dlp-ejs`；
+- `yt-dlp[default]==2026.12.12` 包含[上游的 bilibili 和 YouTube 提取修复](https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.12)，自动安装匹配的 `yt-dlp-ejs`。
 - `imageio-ffmpeg`：提供 FFmpeg binary；
 - `opencc-python-reimplemented`：保留旧项目的中文文件名处理能力。
 - `httpx`：酷狗歌单、播放地址请求与流式媒体下载，现有 requirements 已包含。
@@ -236,11 +244,12 @@ Windows Action 会把 Native host 用 PyInstaller **冻结/打包**成单文件 
 
 ## 诊断
 
-此源码版本的 Native Host 是 1.3.0。运行以下命令无需打开 Chrome、无需 Cookie、不会下载媒体：
+此源码版本的 Native Host 是 1.3.1。运行以下命令无需打开 Chrome、无需 Cookie、不会下载媒体。
 
 ```powershell
- $manifest = Get-Content "$env:LOCALAPPDATA\YTAutodownload\com.wongyiuming.yt_autodownload.json" -Raw | ConvertFrom-Json
+$manifest = Get-Content "$env:LOCALAPPDATA\YTAutodownload\com.wongyiuming.yt_autodownload.json" -Raw | ConvertFrom-Json
 & $manifest.path --diagnostics
+& $manifest.path --check-platforms
 # 进一步测试公开 YouTube 视频的提取与 JS 挑战（不会下载）：
 & $manifest.path --probe-url "https://www.youtube.com/watch?v=S0pt6PEApy0"
 # bilibili 收藏夹 / 合集与酷狗歌单也可只读解析：

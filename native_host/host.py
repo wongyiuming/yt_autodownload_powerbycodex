@@ -45,6 +45,11 @@ def main() -> int:
     if len(sys.argv) > 1 and sys.argv[1] == "--diagnostics":
         print(json.dumps(runtime_diagnostics(QueueManager._find_node()), ensure_ascii=False))
         return 0
+    if len(sys.argv) > 1 and sys.argv[1] == "--check-platforms":
+        from platform_health import check_platforms
+        report = check_platforms(runtime_diagnostics(QueueManager._find_node()))
+        print(json.dumps(report, indent=2))
+        return 0 if report["ok"] else 1
     if len(sys.argv) > 1 and sys.argv[1] == "--probe-url":
         if len(sys.argv) < 3:
             print("Usage: yt_autodownload_host.exe --probe-url <youtube/bilibili/kugou-url>", file=sys.stderr)
@@ -59,14 +64,14 @@ def main() -> int:
                 "ok": True,
                 **info,
                 **runtime_diagnostics(node_path),
-            }, ensure_ascii=False))
+            }, ensure_ascii=True))
             return 0
         except Exception as exc:
             print(json.dumps({
                 "ok": False,
                 "error": str(exc),
                 **runtime_diagnostics(node_path),
-            }, ensure_ascii=False), file=sys.stderr)
+            }, ensure_ascii=True), file=sys.stderr)
             return 1
     HostLogger().info(
         "HOST_START " +

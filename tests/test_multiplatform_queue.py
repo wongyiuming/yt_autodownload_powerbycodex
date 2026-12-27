@@ -72,6 +72,25 @@ class QueueTests(unittest.TestCase):
         self.assertFalse(task.use_cookies)
         self.assertFalse(host_legacy.BILIBILI_COOKIE_PATH.exists())
 
+    def test_access_limit_stops_worker_retry_but_transient_failure_still_retries(self):
+        task = self.m.enqueue(BILIBILI, "video", "", [], False)
+        self.m.wake.wait.side_effect = StopIteration
+        self.m._download = Mock(side_effect=RuntimeError("HTTP Error 412: URL?cookie=SECRET"))
+        with patch.object(runtime_enhancements.time, "sleep") as sleep:
+            with self.assertRaises(StopIteration):
+                self.m._worker_loop()
+            sleep.assert_not_called()
+        self.assertEqual(self.m._download.call_count, 1)
+        self.assertEqual(task.status, "error")
+        self.assertIn("http_412", task.error)
+        self.assertNotIn("SECRET", task.error)
+        self.m.retry(task.id)
+        self.m._download = Mock(side_effect=[RuntimeError("HTTP Error 503"), None])
+        with patch.object(runtime_enhancements.time, "sleep"), self.assertRaises(StopIteration):
+            self.m._worker_loop()
+        self.assertEqual(self.m._download.call_count, 2)
+        self.assertEqual(task.status, "done")
+
     def test_retry_uses_url_and_keeps_other_platform_cookie(self):
         self.m.enqueue(YOUTUBE, "audio", "", [YT_COOKIE], True)
         task = self.m.enqueue(BILIBILI, "audio", "", [], False)
@@ -159,6 +178,17 @@ class KugouQueueTests(unittest.TestCase):
     def convert(self, ffmpeg, source, target, check):
         check()
         target.write_bytes(b"ID3fixture-result")
+
+    def test_rate_limit_stops_playlist_before_requesting_another_song(self):
+        import kugou_queue
+        task = self.m.enqueue(KUGOU, "audio", "", [], False)
+        client = self.client()
+        client.resolve_track.side_effect = RuntimeError("酷狗 HTTP 429")
+        with self.assertRaisesRegex(RuntimeError, "429"):
+            kugou_queue.download_kugou(self.m, task, host_legacy.CancelledError, client=client)
+        self.assertEqual(client.resolve_track.call_count, 1)
+        client.download.assert_not_called()
+        self.assertFalse(list(self.m.download_root.rglob("archive-audio.json")))
 
     def test_http_queue_archives_only_completed_files_and_redownloads_missing_file(self):
         import kugou_queue

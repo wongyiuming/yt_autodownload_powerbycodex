@@ -14,6 +14,7 @@ import threading
 import time
 from pathlib import Path
 
+from access_policy import access_reason, stop_collection
 from kugou import KugouClient
 from platform_urls import classify_source
 
@@ -194,6 +195,8 @@ def download_kugou(manager, task, cancelled_error_cls, *, client=None) -> None:
             except cancelled_error_cls:
                 raise
             except Exception as exc:
+                if stop_collection(access_reason(exc)):
+                    raise
                 # One unavailable track must not prevent the rest of a public
                 # collection from being processed; failed tracks stay retryable.
                 from host_legacy import HostLogger

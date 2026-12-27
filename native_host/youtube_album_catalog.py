@@ -9,6 +9,8 @@ import time
 
 import httpx
 
+from access_policy import access_reason
+
 DEFAULT_HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -191,7 +193,7 @@ def _find_album_shelf(data: dict) -> dict:
 
 
 def _get_channel_page(client: httpx.Client, channel_url: str, *, attempts: int = 3) -> httpx.Response:
-    """Fetch the channel page with a small retry for transient/challenge-shaped responses."""
+    """Retry transient failures only, respecting explicit platform refusals."""
     last_error: Exception | None = None
     for attempt in range(1, attempts + 1):
         try:
@@ -201,6 +203,8 @@ def _get_channel_page(client: httpx.Client, channel_url: str, *, attempts: int =
                 return response
             last_error = RuntimeError("YouTube 页面未找到 ytInitialData")
         except Exception as exc:
+            if access_reason(exc):
+                raise
             last_error = exc
         if attempt < attempts:
             time.sleep(float(attempt))
