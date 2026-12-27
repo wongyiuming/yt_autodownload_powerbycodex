@@ -22,6 +22,7 @@ import uuid
 
 import httpx
 
+from access_policy import access_reason, stop_collection
 from platform_urls import classify_source
 
 
@@ -142,11 +143,11 @@ class KugouClient:
             host = parsed.hostname.lower()
             if metadata and not (host == "kugou.com" or host.endswith(".kugou.com")):
                 raise KugouError("酷狗元数据请求被重定向到非酷狗站点")
-            request = self.client.build_request("GET", url, params=params,
-                                                headers={**_BROWSER_HEADERS, **(headers or {})})
-            request.headers.pop("cookie", None)
+            # Never inherit a client's cookies, authorization or query defaults.
+            request = httpx.Request("GET", url, params=params,
+                                    headers={**_BROWSER_HEADERS, **(headers or {})})
             try:
-                response = self.client.send(request, stream=stream, follow_redirects=False)
+                response = self.client.send(request, auth=None, stream=stream, follow_redirects=False)
             except httpx.HTTPError as exc:
                 raise KugouError(f"酷狗 HTTP 连接失败（{host}）：{type(exc).__name__}") from exc
             if response.is_redirect:
@@ -297,6 +298,8 @@ class KugouClient:
                 payload = self._json(url, params=params, check_cancelled=check_cancelled)
                 return self._media(payload, track, mobile=mobile)
             except KugouError as exc:
+                if stop_collection(access_reason(exc)):
+                    raise
                 failures.append(str(exc))
         raise KugouError("；".join(dict.fromkeys(failures)))
 

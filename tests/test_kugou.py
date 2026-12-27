@@ -206,6 +206,23 @@ class TestKugou(unittest.TestCase):
         self.assertEqual(media.ext, "flac")
         self.assertEqual(media.duration, 180)
 
+    def test_access_denied_stops_fallback_and_ignores_client_credentials(self):
+        for status in (401, 403, 412, 429):
+            calls = []
+            def handler(request):
+                calls.append(request)
+                self.assertNotIn("authorization", request.headers)
+                self.assertNotIn("cookie", request.headers)
+                self.assertNotIn("token", request.url.params)
+                return httpx.Response(status, text="SECRET")
+            with self.subTest(status=status), httpx.Client(
+                    transport=httpx.MockTransport(handler), cookies={"sid": "test"},
+                    auth=("fixture", "test"), params={"token": "test"}) as http:
+                with self.assertRaisesRegex(KugouError, f"HTTP {status}") as exc:
+                    KugouClient(http).resolve_track(KugouTrack(HASH_A, hash=HASH_A))
+                self.assertNotIn("SECRET", str(exc.exception))
+                self.assertEqual(len(calls), 1)
+
     def test_paid_or_unavailable_track_is_not_success(self):
         client = self.client(lambda _: httpx.Response(200, json={"status": 0, "url": "", "error": "需要付费"}))
         with self.assertRaisesRegex(KugouError, "需要付费"):

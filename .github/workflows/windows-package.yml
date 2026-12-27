@@ -25,6 +25,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r native_host/requirements.txt pyinstaller
+          python -m pip check
 
       - name: Offline regression tests
         run: python -m unittest discover -s tests -v
@@ -66,7 +67,8 @@ jobs:
           $health | Format-List
           if (-not $health.ejs_available) { throw "Frozen host is missing yt-dlp-ejs" }
           if (-not $health.node_compatible) { throw "Bundled Node.js must be >=22" }
-          if (-not $health.yt_dlp_version.StartsWith("2026.10.10.233141")) { throw "Unexpected yt-dlp version" }
+          $expected = python -c "from yt_dlp.version import __version__; print(__version__)"
+          if (-not $expected -or $health.yt_dlp_version -ne $expected) { throw "Frozen yt-dlp mismatch, expected $expected" }
 
       - name: Test frozen MP3 pipeline on localhost
         shell: pwsh
@@ -89,11 +91,10 @@ jobs:
             throw "Real HTTP + FFmpeg Kugou pipeline failed"
           }
 
-      - name: Probe YouTube metadata with frozen Host (informational)
+      - name: Check public platform metadata with frozen Host (informational)
         continue-on-error: true
         shell: pwsh
-        run: |
-          & .\\dist\\yt_autodownload_host.exe --probe-url "https://www.youtube.com/watch?v=S0pt6PEApy0"
+        run: .\dist\yt_autodownload_host.exe --check-platforms
 
       - name: Package Windows distribution
         shell: pwsh

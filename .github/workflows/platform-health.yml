@@ -1,0 +1,60 @@
+name: Platform health
+
+on:
+  schedule:
+    - cron: '17 13 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platform-health
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install pinned extractor and check dependencies
+        run: |
+          python -m pip install -r native_host/requirements.txt
+          python -m pip check
+      - name: Run offline host and extension regressions
+        run: |
+          python -m unittest discover -s tests
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($test in Get-ChildItem tools/test_*.js, tests/test_*.js) {
+            node $test.FullName
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+      - name: Check public metadata and record the result
+        shell: pwsh
+        run: |
+          python native_host/host.py --check-platforms | Tee-Object -FilePath platform-health.json
+          $code = $LASTEXITCODE
+          $report = Get-Content platform-health.json -Raw | ConvertFrom-Json
+          if (-not $report.checks) { throw "Missing platform health report" }
+          @("### Public metadata", "", "Platform | Sample | Status | Reason", "---|---|---|---") >> $env:GITHUB_STEP_SUMMARY
+          foreach ($item in $report.checks) {
+            "$($item.platform) | $($item.kind) | $($item.status) | $($item.reason)" >> $env:GITHUB_STEP_SUMMARY
+          }
+          exit $code
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('platform-health.json') != ''
+        with:
+          name: platform-health
+          path: platform-health.json
+          retention-days: 30
